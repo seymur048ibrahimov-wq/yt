@@ -44,10 +44,24 @@ function etParts(d = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(d).map(x => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, wd: p.weekday, min: (+p.hour % 24) * 60 + +p.minute };
 }
+/* Render-in pulsuz planı 15 dəq trafiksiz yuxuya gedir. Saatları qənaət etmək üçün default: yalnız ABŞ bazarı ətrafında oyaq saxla.
+   KEEPALIVE=market (default: iş günləri ET 08:30-16:30) | always (7/24) | off */
+const KEEPALIVE = (env.KEEPALIVE || "market").toLowerCase();
 const closeMin = date => (EARLY.has(date) ? 780 : 960);
 function marketState(d = new Date()) {
   const e = etParts(d), trading = !["Sat", "Sun"].includes(e.wd) && !HOL.has(e.date), cm = closeMin(e.date);
   return { date: e.date, trading, open: trading && e.min >= OPEN_MIN && e.min < cm, afterClose: trading && e.min >= cm + 5, frac: clamp((e.min - OPEN_MIN) / (cm - OPEN_MIN), 0.05, 1) };
+}
+
+function wantAwake(d = new Date()) {
+  if (KEEPALIVE === "always") return true;
+  if (KEEPALIVE === "off") return false;
+  const e = etParts(d);
+  return !["Sat", "Sun"].includes(e.wd) && !HOL.has(e.date) && e.min >= 510 && e.min < 990;
+}
+function secsToOpen(d = new Date()) { // bazar açılışına qalan saniyə (yalnız həmin gün açılışdan əvvəl)
+  const e = etParts(d);
+  return !["Sat", "Sun"].includes(e.wd) && !HOL.has(e.date) && e.min < OPEN_MIN ? (OPEN_MIN - e.min) * 60 : Infinity;
 }
 
 /* ───────────── Ayarlar və vəziyyət ───────────── */
@@ -362,13 +376,13 @@ async function mainLoop() {
     try { await scanOnce(); if (status.scans === 1 || Date.now() - btStatus.at > (hist.size < 10 ? 600e3 : 20 * 3600e3)) loadHistories().catch(e => log("tarix xətası", e.message)); }
     catch (e) { lastErr = e.message; log("skan xətası:", e.message); }
     const ms = marketState();
-    await sleep(Math.max(30, ms.open ? S().scanOpen : S().scanClosed) * 1000);
+    await sleep(Math.max(30, Math.min(ms.open ? S().scanOpen : S().scanClosed, secsToOpen() + 5)) * 1000);
   }
 }
 mainLoop();
 setInterval(saveState, 30000);
-if (SELF_URL) setInterval(() => fetch(SELF_URL + "/health").catch(() => {}), 10 * 60e3); // Render yuxuya getməsin
+if (SELF_URL) setInterval(() => { if (wantAwake()) fetch(SELF_URL + "/health", { signal: AbortSignal.timeout(15000) }).catch(e => log("self-ping alınmadı:", e.message)); }, 8 * 60e3); // Render yuxuya getməsin
 const shutdown = () => { stopping = true; saveState(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000); };
 process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
 process.on("unhandledRejection", e => log("unhandledRejection:", e?.message || e));
-export { features, backtest }; // test üçün
+export { features, backtest, wantAwake, secsToOpen }; // test üçün
