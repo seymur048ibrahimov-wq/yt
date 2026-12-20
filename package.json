@@ -1,0 +1,16 @@
+{
+  "name": "hisse-radar-247",
+  "version": "2.0.0",
+  "description": "Hissə Radar 24/7 — ABŞ hissələrini 7/24 skan edən, siqnal verən, Telegrama göndərən və backtest edən server",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
